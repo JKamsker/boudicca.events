@@ -58,6 +58,17 @@ class Fetcher(
             httpClient.doGet(url)
         }
 
+    /**
+     * same as [fetchUrl], but sends additional http headers, for example "Accept"
+     */
+    fun fetchUrl(
+        url: String,
+        headers: Map<String, String>,
+    ): String =
+        fetch("GET", "$url|$headers", url, null) {
+            httpClient.doGet(url, headers)
+        }
+
     fun fetchUrlPost(
         url: String,
         contentType: String,
@@ -193,15 +204,20 @@ private fun createDefaultHttpClientWrapper(
             .wrap(httpClientBuilder.build())
 
     return object : HttpClientWrapper {
-        override fun doGet(url: String): Pair<Int, String> {
-            val request =
+        override fun doGet(url: String): Pair<Int, String> = doGet(url, emptyMap())
+
+        override fun doGet(
+            url: String,
+            headers: Map<String, String>,
+        ): Pair<Int, String> {
+            val requestBuilder =
                 HttpRequest
                     .newBuilder(URI.create(url))
                     .GET()
                     .timeout(Duration.ofMinutes(5))
                     .header("User-Agent", userAgent)
-                    .build()
-            return doRequest(request)
+            headers.forEach { (name, value) -> requestBuilder.header(name, value) }
+            return doRequest(requestBuilder.build())
         }
 
         override fun doPost(

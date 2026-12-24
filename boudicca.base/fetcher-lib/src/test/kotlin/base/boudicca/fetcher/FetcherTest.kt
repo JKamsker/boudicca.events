@@ -29,7 +29,17 @@ class FetcherTest {
         object : HttpClientWrapper {
             var callback: Callable<Pair<Int, String>> = Callable { throw IllegalStateException("not initialized") }
 
+            var lastHeaders: Map<String, String> = emptyMap()
+
             override fun doGet(url: String): Pair<Int, String> = callback.call()
+
+            override fun doGet(
+                url: String,
+                headers: Map<String, String>,
+            ): Pair<Int, String> {
+                lastHeaders = headers
+                return callback.call()
+            }
 
             override fun doPost(
                 url: String,
@@ -49,6 +59,14 @@ class FetcherTest {
     fun setup() {
         httpClientWrapper.callback = Callable { throw IllegalStateException("not initialized") }
         instantSource.setMillis(0)
+    }
+
+    @Test
+    fun testGetWithHeaders() {
+        httpClientWrapper.callback = Callable { Pair(200, "OK") }
+        val body = fetcher.fetchUrl("url", mapOf("Accept" to "text/calendar"))
+        assertEquals("OK", body)
+        assertEquals(mapOf("Accept" to "text/calendar"), httpClientWrapper.lastHeaders)
     }
 
     @Test
