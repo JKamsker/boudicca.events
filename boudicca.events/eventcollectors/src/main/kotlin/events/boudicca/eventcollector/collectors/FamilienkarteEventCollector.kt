@@ -1,5 +1,6 @@
 package events.boudicca.eventcollector.collectors
 
+import base.boudicca.Broken
 import base.boudicca.SemanticKeys
 import base.boudicca.api.eventcollector.TwoStepEventCollector
 import base.boudicca.api.eventcollector.util.FetcherFactory
@@ -15,6 +16,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@Broken(reason = "the website answers all our requests with http status 403", since = "2026-12-24")
 class FamilienkarteEventCollector : TwoStepEventCollector<String>("familienkarte") {
     // TODO: handle pagination, currently only the first 25 answers are parsed
     // TODO: handle other categories and locations (and adjust the type respectively)

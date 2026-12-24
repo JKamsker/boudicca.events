@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+    api(project(":boudicca.base:ai-lib"))
     api(project(":boudicca.base:common-model"))
     api(project(":boudicca.base:fetcher-lib"))
     api(project(":boudicca.base:dateparser-lib"))

@@ -1,15 +1,23 @@
 package base.boudicca.api.eventcollector
 
+import base.boudicca.Broken
 import base.boudicca.api.eventcollector.runner.RunnerEnricherInterface
 import base.boudicca.api.eventcollector.runner.RunnerIngestionInterface
 import base.boudicca.api.eventcollector.util.FetcherFactory
+import base.boudicca.getBrokenAnnotation
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.opentelemetry.api.GlobalOpenTelemetry
 import io.opentelemetry.api.OpenTelemetry
 import java.time.Duration
 
+/**
+ * builds an EventCollectorCoordinator. eventcollectors annotated with [Broken] will be ignored
+ */
 class EventCollectorCoordinatorBuilder(
     private val otel: OpenTelemetry = GlobalOpenTelemetry.get(),
 ) {
+    private val logger = KotlinLogging.logger {}
+
     init {
         FetcherFactory.otel = otel
     }
@@ -51,7 +59,7 @@ class EventCollectorCoordinatorBuilder(
     }
 
     fun build(): EventCollectorCoordinator {
-        val finalEventCollectors = eventCollectors.toList() // make a copy to make it basically immutable
+        val finalEventCollectors = eventCollectors.filter { !isBroken(it) }
         return EventCollectorCoordinator(
             interval,
             finalEventCollectors,
@@ -64,5 +72,11 @@ class EventCollectorCoordinatorBuilder(
             ),
             otel,
         )
+    }
+
+    private fun isBroken(eventCollector: EventCollector): Boolean {
+        val broken = eventCollector.getBrokenAnnotation() ?: return false
+        logger.warn { "ignoring eventcollector ${eventCollector.getName()} because it is marked as broken: ${broken.reason}" }
+        return true
     }
 }

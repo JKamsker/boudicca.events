@@ -16,39 +16,36 @@ import org.jsoup.nodes.Document
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
+/**
+ * events of all upper austrian sections of the Alpenverein, for vienna see the AlpenvereinWienCollector
+ */
 class AlpenvereinCollector : TwoStepEventCollector<String>("alpenverein") {
     private val delay: Long = TimeUnit.SECONDS.toMillis(12) // they request a crawl-delay of 12 seconds
     private val fetcher = FetcherFactory.newFetcher(manualSetDelay = delay)
 
+    private val overviewUrl = "https://www.alpenverein.at/ooe/termine/index.php"
+
     override fun getAllUnparsedEvents(): List<String> {
-        val mainSearchPage = fetcher.fetchUrlAndParse("https://www.alpenverein.at/portal/termine/suche.php")
+        val firstPage = fetcher.fetchUrlAndParse(overviewUrl)
+        val lastPage =
+            firstPage
+                .select("div.pager a[href*=page=]")
+                .mapNotNull {
+                    Regex("page=(\\d+)")
+                        .find(it.attr("href"))
+                        ?.groupValues
+                        ?.get(1)
+                        ?.toInt()
+                }.maxOrNull() ?: 1
+        val otherPages = (2..lastPage).map { fetcher.fetchUrlAndParse("$overviewUrl?page=$it") }
 
-        val allSearchPages =
-            mainSearchPage
-                .select("div.pager a")
-                .map { normalizeUrl(it.attr("href")) }
-                .distinct()
-                .filter { !it.endsWith("=1") }
-                .map { fetcher.fetchUrlAndParse(it) }
-                .plus(mainSearchPage)
-
-        val allLinks =
-            allSearchPages
-                .flatMap { doc ->
-                    doc
-                        .select("div.elementList h2.listEntryTitle a")
-                        .map { normalizeUrl(it.attr("href")) }
-                }.distinct()
-
-        return allLinks
+        return (listOf(firstPage) + otherPages)
+            .flatMap { it.select("h2.listEntryTitle a[href*=veranstaltungID]") }
+            .map { normalizeUrl(it.attr("href")) }
+            .distinct()
     }
 
     override fun parseMultipleStructuredEvents(event: String): List<StructuredEvent?>? {
-        val uri = URI.create(event)
-        if (uri.host.contains("alpenverein-edelweiss") || uri.host.contains("programm.alpenverein.wien")) { // TODO fix those
-            return emptyList()
-        }
-
         val eventSite = fetcher.fetchUrlAndParse(event)
 
         if (eventSite
@@ -60,6 +57,7 @@ class AlpenvereinCollector : TwoStepEventCollector<String>("alpenverein") {
         }
 
         val name = eventSite.select("div.elementBoxSheet h2").text()
+        val location = getLocation(eventSite)
         val (imgUrl, imgAltText) = getPictureUrlAndAltText(eventSite)
 
         return structuredEvent(name, parseDates(eventSite)) {
@@ -69,20 +67,23 @@ class AlpenvereinCollector : TwoStepEventCollector<String>("alpenverein") {
             withProperty(SemanticKeys.TYPE_PROPERTY, "sport")
             withProperty(TextProperty("sport.participation"), "active")
             withDescription(eventSite.select("div.elementBoxSheet div.elementText"))
-            withProperty(SemanticKeys.LOCATION_CITY_PROPERTY, getLocationCity(eventSite))
+            withProperty(SemanticKeys.LOCATION_CITY_PROPERTY, location?.takeIf { isCity(it) })
+            withProperty(SemanticKeys.LOCATION_NAME_PROPERTY, location?.takeIf { !isCity(it) })
             withProperty(SemanticKeys.PICTURE_URL_PROPERTY, imgUrl)
             withProperty(SemanticKeys.PICTURE_ALT_TEXT_PROPERTY, imgAltText)
             withProperty(SemanticKeys.PICTURE_COPYRIGHT_PROPERTY, "Alpenverein")
         }
     }
 
-    private fun getLocationCity(eventSite: Document): String? {
-        val locationElements = eventSite.select("div.elementBoxSheet dl#officeveranstaltung_ort1")
-        if (locationElements.isNotEmpty()) {
-            return locationElements.text().removePrefix("Ort: ")
-        }
-        return null
-    }
+    // the location is written by humans, most of the time it is a city, but sometimes it is a venue including its address
+    private fun getLocation(eventSite: Document): String? =
+        eventSite
+            .select("div.elementBoxSheet dl#officeveranstaltung_ort1")
+            .firstOrNull()
+            ?.ownText()
+            ?.ifBlank { null }
+
+    private fun isCity(location: String): Boolean = Regex("[\\p{L} ./-]+").matches(location)
 
     private fun getPictureUrlAndAltText(eventSite: Document): Pair<URI?, String?> {
         var imageElements = eventSite.select("div.elementBoxSheet dl#officeveranstaltung_bild1 img")

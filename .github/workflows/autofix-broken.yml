@@ -1,0 +1,79 @@
+# lets an AI fix all eventcollectors and enrichers which are marked with @Broken, see docs/tech/BROKEN_SERVICES.md
+name: Autofix broken services
+
+on:
+    schedule:
+        -   cron: "23 3 * * 1"
+    workflow_dispatch:
+        inputs:
+            class:
+                description: "Only fix this class, for example FamilienkarteEventCollector. Leave empty for all"
+                required: false
+                type: string
+
+permissions:
+    contents: read
+
+concurrency:
+    group: autofix-broken
+
+jobs:
+    list:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            services: ${{ steps.list.outputs.services }}
+        steps:
+            -   uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            -   name: Test scripts
+                run: python3 -m unittest discover -s .github/scripts
+            -   name: List broken services
+                id: list
+                env:
+                    HAS_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+                    GH_TOKEN: ${{ github.token }}
+                    ONLY: ${{ inputs.class }}
+                run: |
+                    if [ "$HAS_API_KEY" != "true" ]; then
+                        echo "::notice::the secret ANTHROPIC_API_KEY is not configured, nothing will be fixed"
+                        echo "services=[]" >> "$GITHUB_OUTPUT"
+                        exit 0
+                    fi
+                    # if there is a branch with a pull request then somebody still has to look at it.
+                    # branches without one are leftovers from a failed run, and will be overwritten
+                    branches=$(git ls-remote --heads origin 'refs/heads/autofix/*' | sed 's#.*refs/heads/##')
+                    existing=""
+                    for branch in $branches; do
+                        if [ "$(gh pr list --state all --head "$branch" --json number --jq length)" != "0" ]; then
+                            existing="$existing ${branch#autofix/}"
+                        fi
+                    done
+                    services=$(python3 .github/scripts/broken_services.py list --only "$ONLY" --exclude $existing)
+                    echo "services=$services" >> "$GITHUB_OUTPUT"
+                    echo "$services" | jq .
+
+    fix:
+        needs: list
+        if: needs.list.outputs.services != '[]'
+        strategy:
+            fail-fast: false
+            max-parallel: 2
+            matrix:
+                service: ${{ fromJSON(needs.list.outputs.services) }}
+        name: ${{ matrix.service.class }}
+        uses: ./.github/workflows/autofix-broken-service.yml
+        # maximum for all jobs of the called workflow, each of them only gets what it needs
+        permissions:
+            contents: write
+            pull-requests: write
+        with:
+            kind: ${{ matrix.service.kind }}
+            class: ${{ matrix.service.class }}
+            file: ${{ matrix.service.file }}
+            reason: ${{ matrix.service.reason }}
+            issue: ${{ matrix.service.issue }}
+        secrets:
+            ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+            AUTOFIX_PR_TOKEN: ${{ secrets.AUTOFIX_PR_TOKEN }}

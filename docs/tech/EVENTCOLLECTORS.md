@@ -48,6 +48,36 @@ the User-Agent (from global config `Constants.USER_AGENT` currently: `boudicca.e
 
 You should create a new instance of the fetcher via the `FetcherFactory.newFetcher(..)` method.
 
+The fetcher follows these rules, which are shared by everything that sends requests to the same host:
+
+* There is only one request at a time, with a delay of at least one second in between, or 1.5 times the duration of the last request if the server is
+  slow. If a website needs a longer delay (please look for a `Crawl-delay` in its `robots.txt`) set it with `newFetcher(manualSetDelay = ..)`.
+* If the server is overloaded or not reachable (429, 502, 503, 504, timeouts, ...) the request is tried up to 5 times with an exponential backoff
+  of 1, 2, 4 and 8 minutes, or later if the server sent a `Retry-After` header.
+* A 500 is retried only once, and other errors like a 404 not at all, because they would only fail again.
+* If two requests in a row failed with all their retries, or the server sent a `Retry-After` of more than 30 minutes, the host is not contacted for at
+  least 30 minutes, and all requests to it fail immediately. This time doubles up to 4 hours if the host still does not work afterwards.
+
+If you cannot use the fetcher, for example because you need another http client, use the
+[RequestExecutor](../../boudicca.base/fetcher-lib/src/main/kotlin/base/boudicca/fetcher/RequestExecutor.kt) to get the same behaviour.
+
+#### ConfigurableIcalCollector
+
+If a website offers its events as iCal you do not have to write your own class, just create an instance of
+the [ConfigurableIcalCollector](../../boudicca.base/eventcollector-client/src/main/kotlin/base/boudicca/api/eventcollector/collectors/ConfigurableIcalCollector.kt)
+with a name and the urls. With callbacks you can add additional properties or change and filter events.
+
+#### AiService
+
+With the `AiServiceFactory.aiService` you can use a large language model for things which are too hard to parse, for example dates written by humans:
+
+```kotlin
+val dates = AiServiceFactory.aiService?.parseDates(text, getName()) ?: emptyList()
+```
+
+It is null if it is not configured, and your collector has to be able to handle this. Please only use it if there is no other way, since it is slow and
+costs money. See [AiService](ENRICHER.md#aiservice) for more information.
+
 #### Collections diagnostic data
 
 TODO
@@ -80,9 +110,12 @@ To do this the workflow is following:
     4. After the collection is done have a look at http://localhost:8080 and see if everything works as designed (names,
        dates,
        pictures, links, ...)
-4. Lastly, add your new EventCollector to the
-   class [BoudiccaEventCollectors.kt](../../boudicca.events/eventcollectors/src/main/kotlin/events/boudicca/eventcollector/BoudiccaEventCollectors.kt)
-   so that it will be used after deployment and create your Pull Request :)
+4. Lastly, add your new EventCollector to
+   [EventCollectorRegistry.kt](../../boudicca.events/eventcollectors/src/main/kotlin/events/boudicca/eventcollector/EventCollectorRegistry.kt)
+   so that it will be used after deployment, check it with
+   `./gradlew :boudicca.events:eventcollectors:checkCollectors --args="yourcollectorname"` and create your Pull Request :)
+
+If a collector does not work anymore see [Broken EventCollectors and Enrichers](BROKEN_SERVICES.md).
 
 Note: The [LocalCollectorDebugKt](../../boudicca.events/eventcollectors/src/main/kotlin/events/boudicca/eventcollector/LocalCollectorDebug.kt) caches HTTP calls done via the
 Fetcher in a file called `fetcher.cache` to speed up testing and reduce traffic to external servers. You can just delete the file to clean the cache and re-fetch the website.

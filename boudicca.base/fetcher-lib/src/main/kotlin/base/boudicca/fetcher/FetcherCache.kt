@@ -20,6 +20,8 @@ interface FetcherCache {
 
     fun getEntry(key: String): String
 
+    fun getEntryOrNull(key: String): String? = if (containsEntry(key)) getEntry(key) else null
+
     fun putEntry(
         key: String,
         entry: String,
