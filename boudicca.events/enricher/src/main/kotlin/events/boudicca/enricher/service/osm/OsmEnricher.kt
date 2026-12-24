@@ -4,7 +4,9 @@ import base.boudicca.Property
 import base.boudicca.SemanticKeys
 import base.boudicca.enricher.service.Enricher
 import base.boudicca.fetcher.Fetcher
+import base.boudicca.fetcher.FetcherException
 import base.boudicca.fetcher.InMemoryFetcherCache
+import base.boudicca.fetcher.RequestExecutor
 import base.boudicca.format.ListFormatAdapter
 import base.boudicca.format.UrlUtils
 import base.boudicca.format.UrlUtils.encodeURL
@@ -22,8 +24,11 @@ import io.opentelemetry.api.OpenTelemetry
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Service
+import java.io.IOException
 
 private const val NOMINATIM_BASE_URL = "https://nominatim.boudicca.events"
+private const val NOMINATIM_MIN_DELAY = 100L
+private const val NOMINATIM_MAX_ATTEMPTS = 3
 
 @Service
 @Order(EnricherOrderConstants.OSM_ENRICHER_ORDER)
@@ -38,15 +43,18 @@ class OsmEnricher(
         val mapper = jacksonObjectMapper()
     }
 
-    override fun enrich(event: StructuredEvent): StructuredEvent {
-        val osmId: String? = getOrSearchOsmId(event)
-        if (osmId == null || !isValidOsmIdFormat(osmId)) {
-            return event
+    override fun enrich(event: StructuredEvent): StructuredEvent =
+        try {
+            val osmId: String? = getOrSearchOsmId(event)
+            if (osmId == null || !isValidOsmIdFormat(osmId)) event else enrichEventFromOverpass(osmId, event)
+        } catch (e: FetcherException) {
+            // do not fail the whole batch, because then all the other enrichers would have to do their work again
+            logger.warn { "could not get osm data for event ${event.name}: ${e.message}" }
+            event
+        } catch (e: IOException) {
+            logger.warn(e) { "could not reach nominatim for event ${event.name}" }
+            event
         }
-        val enrichedEvent = enrichEventFromOverpass(osmId, event)
-
-        return enrichedEvent
-    }
 
     @Suppress("detekt.LongMethod")
     private fun enrichEventFromOverpass(
@@ -54,10 +62,7 @@ class OsmEnricher(
         event: StructuredEvent,
     ): StructuredEvent {
         val url = "$NOMINATIM_BASE_URL/lookup?format=jsonv2&extratags=1&namedetails=1&osm_ids=$osmId"
-        val response =
-            synchronized(fetcher) {
-                fetcher.fetchUrl(url)
-            }
+        val response = fetcher.fetchUrl(url)
 
         // parse osm data into our properties
         val builder = event.toBuilder()
@@ -227,7 +232,9 @@ class OsmEnricher(
 
 fun createDefaultFetcher(otel: OpenTelemetry): Fetcher =
     Fetcher(
-        manualSetDelay = 0,
         fetcherCache = InMemoryFetcherCache(),
         otel = otel,
+        // this is our own server and there are a lot of locations, so use a shorter delay than for other websites.
+        // also do not retry as often, since the eventcollectors are waiting for the result
+        requestExecutor = RequestExecutor(minDelay = NOMINATIM_MIN_DELAY, maxAttempts = NOMINATIM_MAX_ATTEMPTS),
     )

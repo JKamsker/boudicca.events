@@ -1,5 +1,8 @@
 package base.boudicca.ai
 
+import base.boudicca.fetcher.FetcherException
+import base.boudicca.fetcher.RequestExecutor
+import base.boudicca.fetcher.parseRetryAfter
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.net.HttpURLConnection
@@ -9,6 +12,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlin.jvm.optionals.getOrNull
 
 /**
  * client for the "chat completions" api, which is supported by nearly all providers and also by local servers like ollama
@@ -17,6 +21,8 @@ class OpenAiCompatibleLlmClient(
     private val configuration: AiConfiguration,
     private val httpClient: HttpClient = HttpClient.newHttpClient(),
     private val timeout: Duration = DEFAULT_TIMEOUT,
+    // no additional delay for slow answers, since those are normal for a llm
+    private val requestExecutor: RequestExecutor = RequestExecutor(delayFactor = 0.0, maxAttempts = MAX_ATTEMPTS),
 ) : LlmClient {
     private val objectMapper = ObjectMapper()
 
@@ -42,25 +48,36 @@ class OpenAiCompatibleLlmClient(
             requestBuilder.header("Authorization", "Bearer ${configuration.apiKey}")
         }
 
-        val response = send(requestBuilder.build())
-        if (response.statusCode() != HttpURLConnection.HTTP_OK) {
-            throw AiException("request to ai provider ${configuration.provider} failed with status code ${response.statusCode()}")
-        }
+        val request = requestBuilder.build()
+        val response =
+            try {
+                requestExecutor.execute(configuration.endpoint) { send(request) }
+            } catch (e: Exception) {
+                if (e is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                throw AiException("request to ai provider ${configuration.provider} failed: ${e.message}", e)
+            }
         return parseResponse(response.body())
     }
 
     // the timeout of the HttpRequest ends when the headers arrive, but we also want to have one for the body
     private fun send(request: HttpRequest): HttpResponse<String> {
         val future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-        return try {
-            future.get(timeout.toMillis(), TimeUnit.MILLISECONDS)
-        } catch (e: Exception) {
-            future.cancel(true)
-            if (e is InterruptedException) {
-                Thread.currentThread().interrupt()
+        val response =
+            try {
+                future.get(timeout.toMillis(), TimeUnit.MILLISECONDS)
+            } finally {
+                future.cancel(true) // does nothing if it is already finished
             }
-            throw AiException("request to ai provider ${configuration.provider} failed", e)
+        if (response.statusCode() != HttpURLConnection.HTTP_OK) {
+            throw FetcherException(
+                "status code ${response.statusCode()}",
+                response.statusCode(),
+                parseRetryAfter(response.headers().firstValue("Retry-After").getOrNull()),
+            )
         }
+        return response
     }
 
     private fun parseResponse(body: String): LlmResponse {
@@ -82,6 +99,7 @@ class OpenAiCompatibleLlmClient(
     }
 
     companion object {
+        private const val MAX_ATTEMPTS = 3
         private val DEFAULT_TIMEOUT = Duration.ofMinutes(2)
     }
 }

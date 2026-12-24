@@ -48,6 +48,19 @@ the User-Agent (from global config `Constants.USER_AGENT` currently: `boudicca.e
 
 You should create a new instance of the fetcher via the `FetcherFactory.newFetcher(..)` method.
 
+The fetcher follows these rules, which are shared by everything that sends requests to the same host:
+
+* There is only one request at a time, with a delay of at least one second in between, or 1.5 times the duration of the last request if the server is
+  slow. If a website needs a longer delay (please look for a `Crawl-delay` in its `robots.txt`) set it with `newFetcher(manualSetDelay = ..)`.
+* If the server is overloaded or not reachable (429, 502, 503, 504, timeouts, ...) the request is tried up to 5 times with an exponential backoff
+  of 1, 2, 4 and 8 minutes, or later if the server sent a `Retry-After` header.
+* A 500 is retried only once, and other errors like a 404 not at all, because they would only fail again.
+* If two requests in a row failed with all their retries, or the server sent a `Retry-After` of more than 30 minutes, the host is not contacted for at
+  least 30 minutes, and all requests to it fail immediately. This time doubles up to 4 hours if the host still does not work afterwards.
+
+If you cannot use the fetcher, for example because you need another http client, use the
+[RequestExecutor](../../boudicca.base/fetcher-lib/src/main/kotlin/base/boudicca/fetcher/RequestExecutor.kt) to get the same behaviour.
+
 #### ConfigurableIcalCollector
 
 If a website offers its events as iCal you do not have to write your own class, just create an instance of

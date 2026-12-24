@@ -25,6 +25,9 @@ Some guidelines to implementing Enrichers:
 
 * preserve existing data
     * if an event already has some data set from the EventCollector the Enricher should preserve this data
+* be nice to other servers
+    * use the [Fetcher](EVENTCOLLECTORS.md#fetcher) for http requests, which takes care of delays and retries, and cache the results
+    * return the event unchanged if the server does not work, an exception would fail the whole batch. The next collection will try it again
 
 Current implementations are:
 

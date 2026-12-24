@@ -50,9 +50,17 @@ class FetcherTest {
 
     private val fetcher =
         Fetcher(
+            httpClient = httpClientWrapper,
+            requestExecutor = createRequestExecutor(),
+        )
+
+    private fun createRequestExecutor(fixedDelay: Long? = null) =
+        RequestExecutor(
+            fixedDelay = fixedDelay,
+            hostRegistry = HostRegistry(),
             clock = instantSource.withZone(ZoneId.systemDefault()),
             sleeper = { instantSource.addMillis(it) },
-            httpClient = httpClientWrapper,
+            random = { 0.0 },
         )
 
     @BeforeEach
@@ -102,12 +110,12 @@ class FetcherTest {
         fetcher.fetchUrl("url")
         assertEquals(100, instantSource.millis())
         fetcher.fetchUrl("url")
-        // 150 waittime + 100 for the call
-        assertEquals(350, instantSource.millis())
+        // 1000 waittime + 100 for the call
+        assertEquals(1200, instantSource.millis())
     }
 
     @Test
-    fun testMin100MSWait() {
+    fun testMinOneSecondWait() {
         httpClientWrapper.callback =
             Callable {
                 instantSource.addMillis(10) // really fast server
@@ -116,8 +124,8 @@ class FetcherTest {
         fetcher.fetchUrl("url")
         assertEquals(10, instantSource.millis())
         fetcher.fetchUrl("url")
-        // 100 waittime + 10 for the call
-        assertEquals(120, instantSource.millis())
+        // 1000 waittime + 10 for the call
+        assertEquals(1020, instantSource.millis())
     }
 
     @Test
@@ -140,7 +148,7 @@ class FetcherTest {
         httpClientWrapper.callback =
             Callable {
                 if (count++ == 0) {
-                    Pair(400, "FAILED")
+                    Pair(503, "FAILED")
                 } else {
                     Pair(200, "OK")
                 }
@@ -156,7 +164,7 @@ class FetcherTest {
             Callable {
                 instantSource.addMillis(150)
                 if (count++ == 1) {
-                    Pair(400, "FAILED")
+                    Pair(503, "FAILED")
                 } else {
                     Pair(200, "OK")
                 }
@@ -165,18 +173,16 @@ class FetcherTest {
         assertEquals("OK", response)
         val response2 = fetcher.fetchUrl("url")
         assertEquals("OK", response2)
-        // 150 first fetch + 225 waittime + 150 second fetch fail + 60000 for retry + 150 second fetch success
-        assertEquals(60675, instantSource.millis())
+        // 150 first fetch + 1000 waittime + 150 second fetch fail + 60000 for retry + 150 second fetch success
+        assertEquals(61450, instantSource.millis())
     }
 
     @Test
     fun testManualSetDelay() {
         val customFetcher =
             Fetcher(
-                manualSetDelay = 6789,
-                clock = instantSource.withZone(ZoneId.systemDefault()),
-                sleeper = { instantSource.setMillis(instantSource.millis() + it) },
                 httpClient = httpClientWrapper,
+                requestExecutor = createRequestExecutor(fixedDelay = 6789),
             )
         httpClientWrapper.callback =
             Callable {
@@ -207,9 +213,8 @@ class FetcherTest {
         var count = 0
         val fetcher =
             Fetcher(
-                clock = instantSource.withZone(ZoneId.systemDefault()),
-                sleeper = { instantSource.addMillis(it) },
                 httpClient = httpClientWrapper,
+                requestExecutor = createRequestExecutor(),
                 fetcherCache = InMemoryFetcherCache(),
             )
         httpClientWrapper.callback =

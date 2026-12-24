@@ -52,6 +52,16 @@ class OsmEnricherTest {
     }
 
     @Test
+    fun `should return event unchanged if nominatim returns an error`() {
+        val event =
+            structuredEvent("Test Event", OffsetDateTime.now()) {
+                withProperty(SemanticKeys.LOCATION_OSM_ID_PROPERTY, "R404")
+            }
+
+        assertEquals(event, enricher.enrich(event))
+    }
+
+    @Test
     fun `test structured event with osm_id provided`() {
         val event =
             structuredEvent("Test Event", OffsetDateTime.now()) {

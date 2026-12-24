@@ -5,6 +5,8 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import base.boudicca.fetcher.HostRegistry
+import base.boudicca.fetcher.RequestExecutor
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -19,6 +21,8 @@ class OpenAiCompatibleLlmClientTest {
     private var response = ""
     private var requestBody = ""
     private var authorization: String? = null
+    private var retryAfter: String? = null
+    private val sleeps = mutableListOf<Long>()
 
     @BeforeEach
     fun startServer() {
@@ -26,6 +30,7 @@ class OpenAiCompatibleLlmClientTest {
         server.createContext("/v1/chat/completions") { exchange ->
             requestBody = String(exchange.requestBody.readAllBytes())
             authorization = exchange.requestHeaders.getFirst("Authorization")
+            retryAfter?.let { exchange.responseHeaders.add("Retry-After", it) }
             val bytes = response.toByteArray()
             exchange.sendResponseHeaders(statusCode, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -78,11 +83,21 @@ class OpenAiCompatibleLlmClientTest {
     @Test
     fun shouldTimeOutIfBodyNeverArrives() {
         server.createContext("/slow/chat/completions") { it.sendResponseHeaders(200, 100) } // headers only, but no body
-        val client = OpenAiCompatibleLlmClient(createConfiguration("slow"), timeout = Duration.ofMillis(300))
+        val client = OpenAiCompatibleLlmClient(createConfiguration("slow"), timeout = Duration.ofMillis(300), requestExecutor = createRequestExecutor(1))
         assertFailure { client.complete("instructions", "input") }.isInstanceOf(AiException::class)
     }
 
-    private fun createClient() = OpenAiCompatibleLlmClient(createConfiguration("v1/"))
+    @Test
+    fun shouldRetryIfProviderIsOverloaded() {
+        statusCode = 429
+        retryAfter = "100"
+        assertFailure { createClient(maxAttempts = 3).complete("instructions", "input") }.isInstanceOf(AiException::class)
+        assertThat(sleeps).isEqualTo(listOf(100_000L, 120_000L))
+    }
+
+    private fun createClient(maxAttempts: Int = 1) = OpenAiCompatibleLlmClient(createConfiguration("v1/"), requestExecutor = createRequestExecutor(maxAttempts))
+
+    private fun createRequestExecutor(maxAttempts: Int) = RequestExecutor(maxAttempts = maxAttempts, hostRegistry = HostRegistry(), sleeper = { sleeps.add(it) }, random = { 0.0 })
 
     private fun createConfiguration(path: String) = AiConfiguration("http://${server.address.hostString}:${server.address.port}/$path", "model", "provider", "key")
 }
