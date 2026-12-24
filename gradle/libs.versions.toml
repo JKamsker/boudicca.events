@@ -31,8 +31,10 @@ otel-instrumentation = "2.34.0-alpha"
 twelvemonkeys = "3.13.1"
 commonmark = "0.33.0"
 flexmark = "0.64.8"
+jedis = "8.1.0"
 
 [libraries]
+jedis = { module = "redis.clients:jedis", version.ref = "jedis" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 
 spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web", version.ref = "spring-boot" }

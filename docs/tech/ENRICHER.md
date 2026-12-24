@@ -48,6 +48,11 @@ Currently, this additional data is maintained via a Google Sheet: https://docs.g
 updated every hour.
 If you want to contribute to this data please contact us via our email or our discord server.
 
+### CityEnricher
+
+If an event has no `location.city` this enricher tries to find it in `location.address` or `location.name`, by looking for an Austrian postal code followed by a
+name, for example "Einsteinstraße 3 4020 Linz". It runs after the LocationEnricher, which has better data.
+
 ### MusicBrainzArtistEnricher
 
 This enricher looks at the name of an Event with category `MUSIC` and searches for known Artist names in there. If it finds them it will set the `concert.genre` and
@@ -55,3 +60,29 @@ This enricher looks at the name of an Event with category `MUSIC` and searches f
 This enricher depends on the CategoryEnricher to run first.
 The data is manually loaded from https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/ and processed manually
 via [MusicBrainzImporter.kt](../../boudicca.base/enricher-utils/src/main/kotlin/base/boudicca/enricher_utils/MusicBrainzImporter.kt)
+
+## Broken Enrichers
+
+If an Enricher does not work anymore see [Broken EventCollectors and Enrichers](BROKEN_SERVICES.md).
+
+## AiService
+
+The [AiService](../../boudicca.base/ai-lib/src/main/kotlin/base/boudicca/ai/AiService.kt) allows Enrichers and EventCollectors to use a large language model. It has no
+function for custom prompts on purpose, if you need something new add another function with a predefined prompt to it.
+
+* Currently there is only `parseDates`, which finds all dates in a text.
+* It works with every provider which has an OpenAI-compatible API, including a local [Ollama](https://ollama.com/).
+* The used tokens are logged per caller, and are available via `getTokenUsage()`.
+* Results are cached if a redis server is configured.
+* If you save a generated value please add `aiService.variants` to the key, see [AI Variants](../DATA_MODEL.md#ai-variants).
+
+It is optional, so inject it as `ObjectProvider<AiService>` into your Enricher and use `getIfAvailable()`. For EventCollectors use the `AiServiceFactory`.
+
+| Property                   | Description                                                                             |
+|----------------------------|-----------------------------------------------------------------------------------------|
+| `boudicca.ai.endpoint`     | base url of the API, for example `http://localhost:11434/v1`. Without it AI is disabled |
+| `boudicca.ai.provider`     | name of the provider, for example `ollama`                                              |
+| `boudicca.ai.model`        | name of the model, for example `llama3.1:8b`                                            |
+| `boudicca.ai.apikey`       | API key, optional. Please set it via environment variable `BOUDICCA_AI_APIKEY`          |
+| `boudicca.ai.cache.redis`  | url of a redis server for caching, for example `redis://localhost:6379`, optional       |
+| `boudicca.ai.cache.days`   | how long results will be cached, default is 30                                          |

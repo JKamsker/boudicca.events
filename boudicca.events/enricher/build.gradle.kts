@@ -5,6 +5,7 @@ plugins {
 group = "events.boudicca"
 
 dependencies {
+    implementation(project(":boudicca.base:ai-lib"))
     implementation(project(":boudicca.base:enricher"))
     implementation(project(":boudicca.base:fetcher-lib"))
 

@@ -8,6 +8,9 @@ object VariantConstants {
     const val FORMAT_VARIANT_NAME = "format"
     const val LANGUAGE_VARIANT_NAME = "lang"
     const val SOURCE_VARIANT_NAME = "source"
+    const val AI_PROVIDER_VARIANT_NAME = "aiprovider"
+    const val AI_TYPE_VARIANT_NAME = "aitype"
+    const val AI_MODEL_VARIANT_NAME = "aimodel"
 
     const val ANY_VARIANT_SELECTOR = "*"
     const val NO_VARIANT_SELECTOR = ""
@@ -26,6 +29,10 @@ object VariantConstants {
         const val URI_FORMAT_NAME = ""
         const val ENUM_FORMAT_NAME = ""
         const val JSON_FORMAT_NAME = ""
+    }
+
+    object AiTypeVariantConstants {
+        const val LLM_AI_TYPE = "llm"
     }
 
     object LanguageVariantConstants {

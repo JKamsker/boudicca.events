@@ -1,6 +1,7 @@
 include("boudicca.base")
 include("boudicca.events")
 
+include("boudicca.base:ai-lib")
 include("boudicca.base:enricher")
 include("boudicca.base:enricher-api")
 include("boudicca.base:enricher-client")
