@@ -25,7 +25,7 @@ STRING = r'"(?:[^"\\$\n]|\\.)*"'
 ANNOTATION = re.compile(
     rf"^@(?:base\.boudicca\.)?Broken\(\s*((?:\w+\s*=\s*{STRING}\s*,?\s*)+)\)"
     r"(?:\s*@[\w.]+(?:\([^)]*\))?)*"  # only other annotations are allowed until the class
-    r"\s*(?:[a-z]+\s+)*class\s+(\w+)",
+    r"\s*(?:(?!class\b)[a-z]+\s+)*class\s+(\w+)",
     re.MULTILINE,
 )
 ARGUMENT = re.compile(rf"(\w+)\s*=\s*({STRING})")

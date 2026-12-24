@@ -23,6 +23,10 @@ class ParseTest(unittest.TestCase):
         text = '@base.boudicca.Broken(reason = "offline")\nprivate class Foo\nclass Bar'
         self.assertEqual("Foo", parse_file("collector", "Foo.kt", text)[0]["class"])
 
+    def test_lowercase_class_name(self):
+        text = '@Broken(reason = "offline")\nprivate class foo\nclass Bar'
+        self.assertEqual("foo", parse_file("collector", "Foo.kt", text)[0]["class"])
+
     def test_never_uses_another_class(self):
         with self.assertRaises(BrokenServiceError):
             parse_file("collector", "Foo.kt", '@Broken(reason = "offline")\nobject Foo\nclass Bar')
