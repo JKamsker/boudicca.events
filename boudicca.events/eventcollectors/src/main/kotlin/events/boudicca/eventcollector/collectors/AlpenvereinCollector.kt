@@ -57,6 +57,7 @@ class AlpenvereinCollector : TwoStepEventCollector<String>("alpenverein") {
         }
 
         val name = eventSite.select("div.elementBoxSheet h2").text()
+        val location = getLocation(eventSite)
         val (imgUrl, imgAltText) = getPictureUrlAndAltText(eventSite)
 
         return structuredEvent(name, parseDates(eventSite)) {
@@ -66,20 +67,23 @@ class AlpenvereinCollector : TwoStepEventCollector<String>("alpenverein") {
             withProperty(SemanticKeys.TYPE_PROPERTY, "sport")
             withProperty(TextProperty("sport.participation"), "active")
             withDescription(eventSite.select("div.elementBoxSheet div.elementText"))
-            withProperty(SemanticKeys.LOCATION_CITY_PROPERTY, getLocationCity(eventSite))
+            withProperty(SemanticKeys.LOCATION_CITY_PROPERTY, location?.takeIf { isCity(it) })
+            withProperty(SemanticKeys.LOCATION_NAME_PROPERTY, location?.takeIf { !isCity(it) })
             withProperty(SemanticKeys.PICTURE_URL_PROPERTY, imgUrl)
             withProperty(SemanticKeys.PICTURE_ALT_TEXT_PROPERTY, imgAltText)
             withProperty(SemanticKeys.PICTURE_COPYRIGHT_PROPERTY, "Alpenverein")
         }
     }
 
-    private fun getLocationCity(eventSite: Document): String? {
-        val locationElements = eventSite.select("div.elementBoxSheet dl#officeveranstaltung_ort1")
-        if (locationElements.isNotEmpty()) {
-            return locationElements.text().removePrefix("Ort: ")
-        }
-        return null
-    }
+    // the location is written by humans, most of the time it is a city, but sometimes it is a venue including its address
+    private fun getLocation(eventSite: Document): String? =
+        eventSite
+            .select("div.elementBoxSheet dl#officeveranstaltung_ort1")
+            .firstOrNull()
+            ?.ownText()
+            ?.ifBlank { null }
+
+    private fun isCity(location: String): Boolean = Regex("[\\p{L} ./-]+").matches(location)
 
     private fun getPictureUrlAndAltText(eventSite: Document): Pair<URI?, String?> {
         var imageElements = eventSite.select("div.elementBoxSheet dl#officeveranstaltung_bild1 img")
