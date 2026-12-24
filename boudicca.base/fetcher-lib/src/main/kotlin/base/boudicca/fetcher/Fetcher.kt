@@ -11,6 +11,7 @@ import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpRequest.BodyPublishers
@@ -64,10 +65,14 @@ class Fetcher(
     fun fetchUrl(
         url: String,
         headers: Map<String, String>,
-    ): String =
-        fetch("GET", "$url|$headers", url, null) {
+    ): String {
+        val encodedHeaders = headers.entries.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value) }
+        return fetch("GET", "$url|$encodedHeaders", url, null) {
             httpClient.doGet(url, headers)
         }
+    }
+
+    private fun encode(text: String) = URLEncoder.encode(text, Charsets.UTF_8)
 
     fun fetchUrlPost(
         url: String,

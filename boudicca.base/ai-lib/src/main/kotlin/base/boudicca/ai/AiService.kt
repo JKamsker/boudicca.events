@@ -53,11 +53,9 @@ class AiService(
         caller: String,
         today: LocalDate = LocalDate.now(ZONE),
     ): List<AiDatePair> {
-        val answer = complete(PARSE_DATES_INSTRUCTIONS.replace("{today}", today.toString()), text, caller)
-        return try {
+        val instructions = PARSE_DATES_INSTRUCTIONS.replace("{today}", today.toString())
+        return complete(instructions, text, caller) { answer ->
             extractJsonArray(answer).map { AiDatePair(parseDate(it.path("start"))!!, parseDate(it.path("end"))) }
-        } catch (e: Exception) {
-            throw AiException("could not parse answer of the ai as dates: $answer", e)
         }
     }
 
@@ -66,15 +64,19 @@ class AiService(
      */
     fun getTokenUsage(): Map<String, TokenUsage> = tokenUsage.toMap()
 
-    private fun complete(
+    /**
+     * @param parse parses the answer of the ai, should throw an exception if it is invalid. invalid answers are not cached
+     */
+    private fun <T> complete(
         instructions: String,
         input: String,
         caller: String,
-    ): String {
+        parse: (String) -> T,
+    ): T {
         val cacheKey = "ai:" + sha256(listOf(configuration.provider, configuration.model, instructions, input))
         val cachedAnswer = cache.getEntryOrNull(cacheKey)
         if (cachedAnswer != null) {
-            return cachedAnswer
+            return parse(cachedAnswer)
         }
 
         val response = llmClient.complete(instructions, input)
@@ -83,8 +85,18 @@ class AiService(
             "$caller used ${response.inputTokens} input and ${response.outputTokens} output tokens of ${configuration.model}, " +
                 "total is ${total.inputTokens} input and ${total.outputTokens} output tokens"
         }
+        if (!response.isComplete) {
+            throw AiException("the ai did not return a complete answer for $caller")
+        }
+
+        val result =
+            try {
+                parse(response.text)
+            } catch (e: Exception) {
+                throw AiException("could not parse answer of the ai: ${response.text}", e)
+            }
         cache.putEntry(cacheKey, response.text)
-        return response.text
+        return result
     }
 
     // models like to add explanations or markdown around the json, even if told not to

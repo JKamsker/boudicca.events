@@ -23,26 +23,40 @@ MAX_PATCH_BYTES = 500_000
 
 STRING = r'"(?:[^"\\$\n]|\\.)*"'
 ANNOTATION = re.compile(
-    rf"^@Broken\(\s*((?:\w+\s*=\s*{STRING}\s*,?\s*)+)\)(.*?)^(?:(?:open|internal|public)\s+)*class\s+(\w+)",
-    re.MULTILINE | re.DOTALL,
+    rf"^@(?:base\.boudicca\.)?Broken\(\s*((?:\w+\s*=\s*{STRING}\s*,?\s*)+)\)"
+    r"(?:\s*@[\w.]+(?:\([^)]*\))?)*"  # only other annotations are allowed until the class
+    r"\s*(?:[a-z]+\s+)*class\s+(\w+)",
+    re.MULTILINE,
 )
 ARGUMENT = re.compile(rf"(\w+)\s*=\s*({STRING})")
+ESCAPES = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "'": "'", '"': '"', "\\": "\\", "$": "$"}
 
 
 class BrokenServiceError(Exception):
     pass
 
 
+def decode_kotlin_string(literal):
+    def decode(match):
+        if match.group(1):
+            return chr(int(match.group(1), 16))
+        if match.group(2) not in ESCAPES:
+            raise BrokenServiceError(f"invalid escape sequence in {literal}")
+        return ESCAPES[match.group(2)]
+
+    return re.sub(r"\\(?:u([0-9a-fA-F]{4})|(.))", decode, literal[1:-1])
+
+
 def parse_file(kind, path, text):
     services = []
     for match in ANNOTATION.finditer(text):
-        arguments = {name: json.loads(value) for name, value in ARGUMENT.findall(match.group(1))}
+        arguments = {name: decode_kotlin_string(value) for name, value in ARGUMENT.findall(match.group(1))}
         if not arguments.get("reason", "").strip() or not arguments.keys() <= {"reason", "since", "issue"}:
             raise BrokenServiceError(f"{path}: invalid arguments for @Broken: {sorted(arguments)}")
         services.append(
             {
                 "kind": kind,
-                "class": match.group(3),
+                "class": match.group(2),
                 "file": path,
                 "reason": arguments["reason"],
                 "since": arguments.get("since", ""),

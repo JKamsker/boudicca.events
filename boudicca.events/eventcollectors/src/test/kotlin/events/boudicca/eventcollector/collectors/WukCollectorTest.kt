@@ -22,6 +22,12 @@ class WukCollectorTest {
     }
 
     @Test
+    fun shouldParseDateWithMissingPeriod() {
+        assertThat(parse("Do 28., Fr 29. & Sa 30 Januar 2027 | 19:30 Uhr, Saal"))
+            .containsExactly("2027-01-28T19:30+01:00", "2027-01-29T19:30+01:00", "2027-01-30T19:30+01:00")
+    }
+
+    @Test
     fun shouldParseDateRange() {
         assertThat(parse("Mi 11.11.2026 bis So 31.01.2027, Kunstzelle im Hof")).containsExactly("2026-11-11T00:00+01:00 - 2027-01-31T00:00+01:00")
     }

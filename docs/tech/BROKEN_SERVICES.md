@@ -40,7 +40,7 @@ For each broken service it
    collector collects events from the real website,
 3. creates a pull request from the branch `autofix/<ClassName>`. Nothing is merged automatically, a human always has to review it.
 
-If it could not be fixed the job fails, and the log contains the explanation. There will be a new try next week. If the branch still exists the service will be skipped, so
+If it could not be fixed the job fails, and the log contains the explanation. There will be a new try next week. If the branch with its pull request still exists the service will be skipped, so
 delete the branch if you close a pull request and want to have a new try.
 
 ### Setup

@@ -20,10 +20,18 @@ class WukCollector : TwoStepEventCollector<Element>("wuk") {
     private val logger = KotlinLogging.logger {}
     private val fetcher = FetcherFactory.newFetcher()
 
-    override fun getAllUnparsedEvents(): List<Element> =
-        fetcher
-            .fetchUrlAndParse("https://www.wuk.at/programm/")
-            .select(".event-list-item-text-wrapper")
+    override fun getAllUnparsedEvents(): List<Element> {
+        val events = mutableListOf<Element>()
+        val visitedPages = mutableSetOf<String>()
+        var nextPage: String? = "https://www.wuk.at/programm/"
+        while (nextPage != null && visitedPages.add(nextPage)) {
+            val page = fetcher.fetchUrlAndParse(nextPage)
+            events.addAll(page.select(".event-list-item-text-wrapper"))
+            nextPage = page.selectFirst("a.ajax-loader[href]")?.absUrl("href")
+        }
+        // each page also contains all events of the previous pages
+        return events.distinctBy { it.text() + it.selectFirst("h2 a[href]")?.attr("href") }
+    }
 
     override fun parseMultipleStructuredEvents(event: Element): List<StructuredEvent?> {
         val link = event.selectFirst("h2 a[href]")!!
@@ -72,7 +80,7 @@ class WukCollector : TwoStepEventCollector<Element>("wuk") {
     }
 
     private fun findDates(text: String): List<LocalDate> =
-        Regex("((?:\\d{1,2}\\.\\s*(?:,|&|und)\\s*\\p{L}{0,2}\\s*)*)(\\d{1,2})\\.\\s?(\\d{1,2}\\.|\\p{L}+\\s)\\s?(20\\d{2})")
+        Regex("((?:\\d{1,2}\\.\\s*(?:,|&|und)\\s*\\p{L}{0,2}\\s*)*)(\\d{1,2})(?:\\.\\s?|\\s)(\\d{1,2}\\.|\\p{L}+\\s)\\s?(20\\d{2})")
             .findAll(text)
             .flatMap { match ->
                 val (additionalDays, day, month) = match.destructured

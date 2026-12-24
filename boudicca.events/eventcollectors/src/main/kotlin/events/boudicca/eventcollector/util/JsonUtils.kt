@@ -1,9 +1,12 @@
 package events.boudicca.eventcollector.util
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.jsoup.nodes.Document
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 
+private val logger = KotlinLogging.logger {}
 private val objectMapper = ObjectMapper()
 
 fun parseJson(json: String): JsonNode = objectMapper.readTree(json)
@@ -19,11 +22,27 @@ fun JsonNode.textOrNull(fieldName: String): String? {
 }
 
 /**
- * finds the first schema.org/Event which is embedded as json-ld in this document
+ * finds the first schema.org/Event which is embedded as json-ld in this document. scripts with invalid json are ignored
  */
 fun Document.findJsonLdEvent(): JsonNode? =
     this
         .select("script[type=application/ld+json]")
-        .map { parseJson(it.data()) }
+        .asSequence()
+        .mapNotNull { parseJsonOrNull(it.data()) }
         .flatMap { if (it.isArray) it.toList() else listOf(it) }
-        .firstOrNull { it.textOrNull("@type")?.endsWith("Event") == true }
+        .flatMap { listOf(it) + it.path("@graph").toList() }
+        .firstOrNull { isEvent(it) }
+
+private fun parseJsonOrNull(json: String): JsonNode? =
+    try {
+        parseJson(json)
+    } catch (e: JacksonException) {
+        logger.warn(e) { "ignoring invalid json-ld" }
+        null
+    }
+
+// the type can be a single value or a list
+private fun isEvent(node: JsonNode): Boolean {
+    val type = node.path("@type")
+    return (if (type.isArray) type.toList() else listOf(type)).any { it.isString && it.asString().endsWith("Event") }
+}

@@ -14,7 +14,9 @@ import org.springframework.stereotype.Service
 @Order(EnricherOrderConstants.CITY_ENRICHER_ORDER)
 class CityEnricher : Enricher {
     // postal code, and then all following words until something which cannot be part of the name of a city. "Wien 2" should be only "Wien"
-    private val cityRegex = Regex("(?:^|[\\s,;(-])[1-9]\\d{3}\\s+(\\p{Lu}[\\p{L}./-]*(?:\\s+[\\p{L}/][\\p{L}./-]*)*)")
+    private val cityRegex = Regex("(?:^|[\\s,;(-])[1-9]\\d{3}[ \\t]+(\\p{Lu}[\\p{L}./-]*(?:[ \\t]+[\\p{L}/][\\p{L}./-]*)*)")
+    private val countryRegex = Regex("[ \\t]+(?:Österreich|Oesterreich|Austria|AT)$", RegexOption.IGNORE_CASE)
+    private val streetRegex = Regex("(?:straße|strasse|gasse|platz)$", RegexOption.IGNORE_CASE)
 
     override fun enrich(event: StructuredEvent): StructuredEvent {
         if (event.getProperty(SemanticKeys.LOCATION_CITY_PROPERTY).any { it.second.isNotBlank() }) {
@@ -32,8 +34,6 @@ class CityEnricher : Enricher {
     private fun findCity(address: String): String? =
         cityRegex
             .findAll(address)
-            .lastOrNull()
-            ?.groupValues
-            ?.get(1)
-            ?.trimEnd('.', '-', '/')
+            .map { it.groupValues[1].replace(countryRegex, "").trimEnd('.', '-', '/') }
+            .lastOrNull { !streetRegex.containsMatchIn(it) }
 }

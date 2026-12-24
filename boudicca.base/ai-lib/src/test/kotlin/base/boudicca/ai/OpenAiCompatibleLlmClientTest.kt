@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.time.Duration
 
 class OpenAiCompatibleLlmClientTest {
     private lateinit var server: HttpServer
@@ -56,10 +57,32 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
-    fun shouldFailOnTruncatedAnswer() {
-        response = """{"choices":[{"finish_reason":"length","message":{"content":"ans"}}]}"""
+    fun shouldMarkTruncatedAnswerAsIncomplete() {
+        response = """{"choices":[{"finish_reason":"length","message":{"content":"ans"}}],"usage":{"prompt_tokens":7,"completion_tokens":3}}"""
+        assertThat(createClient().complete("instructions", "input")).isEqualTo(LlmResponse("ans", 7, 3, isComplete = false))
+    }
+
+    @Test
+    fun shouldFailOnInvalidJson() {
+        response = "<html>"
         assertFailure { createClient().complete("instructions", "input") }.isInstanceOf(AiException::class)
     }
 
-    private fun createClient() = OpenAiCompatibleLlmClient(AiConfiguration("http://${server.address.hostString}:${server.address.port}/v1/", "model", "provider", "key"))
+    @Test
+    fun shouldFailIfServerIsNotReachable() {
+        val client = createClient()
+        server.stop(0)
+        assertFailure { client.complete("instructions", "input") }.isInstanceOf(AiException::class)
+    }
+
+    @Test
+    fun shouldTimeOutIfBodyNeverArrives() {
+        server.createContext("/slow/chat/completions") { it.sendResponseHeaders(200, 100) } // headers only, but no body
+        val client = OpenAiCompatibleLlmClient(createConfiguration("slow"), timeout = Duration.ofMillis(300))
+        assertFailure { client.complete("instructions", "input") }.isInstanceOf(AiException::class)
+    }
+
+    private fun createClient() = OpenAiCompatibleLlmClient(createConfiguration("v1/"))
+
+    private fun createConfiguration(path: String) = AiConfiguration("http://${server.address.hostString}:${server.address.port}/$path", "model", "provider", "key")
 }

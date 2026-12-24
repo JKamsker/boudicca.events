@@ -14,5 +14,5 @@ import org.springframework.core.env.Environment
 class AiServiceConfiguration {
     @Bean
     @ConditionalOnProperty(AiConfiguration.ENDPOINT_PROPERTY)
-    fun aiService(environment: Environment): AiService = AiService.create(environment::getProperty)!!
+    fun aiService(environment: Environment): AiService? = AiService.create(environment::getProperty)
 }

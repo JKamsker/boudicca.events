@@ -19,6 +19,18 @@ class ParseTest(unittest.TestCase):
         self.assertEqual('says "no" (403)', service["reason"])
         self.assertEqual("2026-12-24", service["since"])
 
+    def test_modifiers_and_qualified_name(self):
+        text = '@base.boudicca.Broken(reason = "offline")\nprivate class Foo\nclass Bar'
+        self.assertEqual("Foo", parse_file("collector", "Foo.kt", text)[0]["class"])
+
+    def test_never_uses_another_class(self):
+        with self.assertRaises(BrokenServiceError):
+            parse_file("collector", "Foo.kt", '@Broken(reason = "offline")\nobject Foo\nclass Bar')
+
+    def test_kotlin_escapes(self):
+        text = '@Broken(reason = "costs \\$5, \\\\ and \\u0041")\nclass Foo'
+        self.assertEqual("costs $5, \\ and A", parse_file("collector", "Foo.kt", text)[0]["reason"])
+
     def test_not_broken(self):
         self.assertEqual([], parse_file("collector", "Foo.kt", "class Foo"))
 

@@ -20,6 +20,7 @@ class CityEnricherTest {
             "Hauptplatz 1, A-4910 Ried im Innkreis, Austria | Ried im Innkreis",
             "Schönngasse 15-17, 1020 Wien 2 | Wien",
             "4820 Bad Ischl (Eingang hinten) | Bad Ischl",
+            "Hauptplatz 1, 4020 Linz Österreich | Linz",
             "Hausnummer 1234 Straße, 4400 Steyr | Steyr",
         ],
     )
@@ -28,6 +29,11 @@ class CityEnricherTest {
         expectedCity: String,
     ) {
         assertThat(enrich(address = address)).isEqualTo(expectedCity)
+    }
+
+    @Test
+    fun shouldStopAtEndOfLine() {
+        assertThat(enrich(address = "Hauptplatz 1\n4020 Linz\nEingang im Hof")).isEqualTo("Linz")
     }
 
     @Test
@@ -46,7 +52,7 @@ class CityEnricherTest {
     }
 
     @ParameterizedTest
-    @CsvSource("Hofgasse 19", "Straße 4020", "80331 München", "Halle 2027")
+    @CsvSource("Hofgasse 19", "Straße 4020", "80331 München", "Halle 2027", "Hausnummer 1234 Straße")
     fun shouldIgnoreAddressesWithoutAustrianPostalCodeAndCity(address: String) {
         assertThat(enrich(address = address)).isNull()
     }

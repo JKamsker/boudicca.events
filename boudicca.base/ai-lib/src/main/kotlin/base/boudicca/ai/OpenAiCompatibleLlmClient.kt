@@ -1,5 +1,6 @@
 package base.boudicca.ai
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.net.HttpURLConnection
 import java.net.URI
@@ -7,6 +8,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 /**
  * client for the "chat completions" api, which is supported by nearly all providers and also by local servers like ollama
@@ -14,6 +16,7 @@ import java.time.Duration
 class OpenAiCompatibleLlmClient(
     private val configuration: AiConfiguration,
     private val httpClient: HttpClient = HttpClient.newHttpClient(),
+    private val timeout: Duration = DEFAULT_TIMEOUT,
 ) : LlmClient {
     private val objectMapper = ObjectMapper()
 
@@ -33,33 +36,52 @@ class OpenAiCompatibleLlmClient(
         val requestBuilder =
             HttpRequest
                 .newBuilder(URI.create(configuration.endpoint.removeSuffix("/") + "/chat/completions"))
-                .timeout(TIMEOUT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
         if (configuration.apiKey != null) {
             requestBuilder.header("Authorization", "Bearer ${configuration.apiKey}")
         }
 
-        val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
+        val response = send(requestBuilder.build())
         if (response.statusCode() != HttpURLConnection.HTTP_OK) {
             throw AiException("request to ai provider ${configuration.provider} failed with status code ${response.statusCode()}")
         }
         return parseResponse(response.body())
     }
 
-    private fun parseResponse(body: String): LlmResponse {
-        val json = objectMapper.readTree(body)
-        val choice = json.path("choices").path(0)
-        val finishReason = choice.path("finish_reason").asText()
-        val content = choice.path("message").path("content")
-        if (finishReason == "length" || !content.isTextual) {
-            throw AiException("ai provider ${configuration.provider} did not return a complete answer, finish reason was '$finishReason'")
+    // the timeout of the HttpRequest ends when the headers arrive, but we also want to have one for the body
+    private fun send(request: HttpRequest): HttpResponse<String> {
+        val future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        return try {
+            future.get(timeout.toMillis(), TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            future.cancel(true)
+            if (e is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            throw AiException("request to ai provider ${configuration.provider} failed", e)
         }
+    }
+
+    private fun parseResponse(body: String): LlmResponse {
+        val json =
+            try {
+                objectMapper.readTree(body)
+            } catch (e: JsonProcessingException) {
+                throw AiException("ai provider ${configuration.provider} returned invalid json", e)
+            }
+        val choice = json.path("choices").path(0)
+        val content = choice.path("message").path("content")
         val usage = json.path("usage")
-        return LlmResponse(content.asText(), usage.path("prompt_tokens").asLong(), usage.path("completion_tokens").asLong())
+        return LlmResponse(
+            text = content.asText(),
+            inputTokens = usage.path("prompt_tokens").asLong(),
+            outputTokens = usage.path("completion_tokens").asLong(),
+            isComplete = content.isTextual && choice.path("finish_reason").asText() != "length",
+        )
     }
 
     companion object {
-        private val TIMEOUT = Duration.ofMinutes(2)
+        private val DEFAULT_TIMEOUT = Duration.ofMinutes(2)
     }
 }

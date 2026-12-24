@@ -75,6 +75,18 @@ class AiServiceTest {
     }
 
     @Test
+    fun shouldNotCacheInvalidAnswersButCountTheirTokens() {
+        val responses =
+            mutableListOf(LlmResponse("garbage", 1, 1), LlmResponse("[]", 1, 1, isComplete = false), LlmResponse("[]", 1, 1))
+        val service = AiService(configuration, { _, _ -> responses.removeFirst() }, InMemoryFetcherCache())
+
+        assertFailure { service.parseDates("a", "test", today) }.isInstanceOf(AiException::class)
+        assertFailure { service.parseDates("a", "test", today) }.isInstanceOf(AiException::class)
+        assertThat(service.parseDates("a", "test", today)).isEmpty()
+        assertThat(service.getTokenUsage()).isEqualTo(mapOf("test" to TokenUsage(3, 3)))
+    }
+
+    @Test
     fun shouldCreateValidVariants() {
         assertThat(createService("[]").variants.map { it.toKeyString() }).containsExactly("aiprovider=ollama", "aitype=llm", "aimodel=llama3.1-8b")
     }

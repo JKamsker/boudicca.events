@@ -42,9 +42,18 @@ class ValentinumCollector : IcalCollector("valentinum") {
         val date = LocalDate.of(start.rawComponents.year, start.rawComponents.month, start.rawComponents.date)
         val dates = toDatePair(date, findTimeRange(vEvent.description?.value ?: ""))
         return structuredEvent(event.name, dates.startDate) {
-            withProperty(SemanticKeys.ENDDATE_PROPERTY, dates.endDate)
+            withProperty(SemanticKeys.ENDDATE_PROPERTY, getLastDay(vEvent, date)?.let { toDatePair(it, Pair(null, null)).startDate } ?: dates.endDate)
             withProperty(SemanticKeys.URL_PROPERTY, vEvent.url?.value)
         }
+    }
+
+    // only for events with multiple days. the end of all-day events is exclusive
+    private fun getLastDay(
+        vEvent: VEvent,
+        firstDay: LocalDate,
+    ): LocalDate? {
+        val end = vEvent.dateEnd?.value?.takeIf { !it.hasTime() } ?: return null
+        return LocalDate.of(end.rawComponents.year, end.rawComponents.month, end.rawComponents.date).minusDays(1).takeIf { it.isAfter(firstDay) }
     }
 
     private fun addProperties(

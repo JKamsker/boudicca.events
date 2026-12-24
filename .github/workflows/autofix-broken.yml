@@ -20,6 +20,9 @@ concurrency:
 jobs:
     list:
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: read
         outputs:
             services: ${{ steps.list.outputs.services }}
         steps:
@@ -30,6 +33,7 @@ jobs:
                 id: list
                 env:
                     HAS_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+                    GH_TOKEN: ${{ github.token }}
                     ONLY: ${{ inputs.class }}
                 run: |
                     if [ "$HAS_API_KEY" != "true" ]; then
@@ -37,8 +41,15 @@ jobs:
                         echo "services=[]" >> "$GITHUB_OUTPUT"
                         exit 0
                     fi
-                    # if there already is a branch then somebody still has to look at the last pull request
-                    existing=$(git ls-remote --heads origin 'refs/heads/autofix/*' | sed 's#.*refs/heads/autofix/##')
+                    # if there is a branch with a pull request then somebody still has to look at it.
+                    # branches without one are leftovers from a failed run, and will be overwritten
+                    branches=$(git ls-remote --heads origin 'refs/heads/autofix/*' | sed 's#.*refs/heads/##')
+                    existing=""
+                    for branch in $branches; do
+                        if [ "$(gh pr list --state all --head "$branch" --json number --jq length)" != "0" ]; then
+                            existing="$existing ${branch#autofix/}"
+                        fi
+                    done
                     services=$(python3 .github/scripts/broken_services.py list --only "$ONLY" --exclude $existing)
                     echo "services=$services" >> "$GITHUB_OUTPUT"
                     echo "$services" | jq .
